@@ -95,7 +95,7 @@ def test_rejects_invalid_task_titles(client, title):
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize("title", ["\\x00", "valid\\x00title"])
+@pytest.mark.parametrize("title", ["\x00", "valid\x00title"])
 def test_rejects_null_bytes_in_task_titles(client, title):
     response = client.post(
         "/tasks",
