@@ -26,3 +26,30 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t task-api:ci .
+
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install scanners
+        run: pip install bandit pip-audit
+
+      - name: Bandit (static code scan)
+        run: bandit -r main.py -f txt -o bandit-report.txt
+
+      - name: pip-audit (vulnerable dependencies)
+        run: pip-audit -r requirements.txt | tee pip-audit-report.txt
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sast-reports
+          path: |
+            bandit-report.txt
+            pip-audit-report.txt
