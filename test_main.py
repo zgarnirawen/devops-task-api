@@ -84,6 +84,7 @@ def test_delete_task(client):
     response = client.get(f"/tasks/{task_id}")
     assert response.status_code == 404
 
+
 @pytest.mark.parametrize("title", ["", "x" * 256])
 def test_rejects_invalid_task_titles(client, title):
     response = client.post(
@@ -92,6 +93,20 @@ def test_rejects_invalid_task_titles(client, title):
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("title", ["\\x00", "valid\\x00title"])
+def test_rejects_null_bytes_in_task_titles(client, title):
+    response = client.post(
+        "/tasks",
+        json={"title": title},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "title"]
+
+    with SessionLocal() as db:
+        assert db.query(Task).count() == 0
 
 
 @pytest.mark.parametrize(
