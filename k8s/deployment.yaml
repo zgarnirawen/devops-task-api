@@ -37,7 +37,7 @@ spec:
                   key: POSTGRES_DB
       containers:
         - name: task-api
-          image: rawenzgarni/task-api:98e0371df6f7163b8adbbcaf164c15e9873b6eef
+          image: rawenzgarni/task-api:9bb29886ee51eac92b5dedb985a8789a5bce18dc
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
