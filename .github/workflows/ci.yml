@@ -43,7 +43,9 @@ jobs:
         run: bandit -r main.py -f txt -o bandit-report.txt
 
       - name: pip-audit (vulnerable dependencies)
-        run: pip-audit -r requirements.txt | tee pip-audit-report.txt
+        run: |
+          set -o pipefail
+          pip-audit -r requirements.txt 2>&1 | tee pip-audit-report.txt
 
       - name: Upload reports
         if: always()
@@ -53,3 +55,23 @@ jobs:
           path: |
             bandit-report.txt
             pip-audit-report.txt
+
+  publish:
+    needs: [build-test, sast]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/task-api:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/task-api:${{ github.sha }}
