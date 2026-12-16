@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 on:
   push:
@@ -13,6 +13,9 @@ jobs:
     services:
       postgres:
         image: postgres:17-alpine
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: taskuser
           POSTGRES_PASSWORD: taskpassword
@@ -76,8 +79,58 @@ jobs:
             bandit-report.txt
             pip-audit-report.txt
 
+  dast:
+    needs: build-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start API and database
+        run: docker compose --env-file .env.example up -d --build
+
+      - name: Wait for API readiness
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8000/health; then
+              echo "API is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "API did not become ready."
+          docker compose logs
+          exit 1
+
+      - name: Prepare ZAP report directory
+        run: |
+          mkdir -p zap-output
+          chmod 777 zap-output
+
+      - name: OWASP ZAP API scan
+        run: |
+          docker run --rm --network host \
+            -v "$(pwd)/zap-output:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py \
+            -t http://localhost:8000/openapi.json \
+            -f openapi \
+            -r zap-report.html \
+            -I
+
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap-output/zap-report.html
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v
   publish:
-    needs: [build-test, sast]
+    needs: [build-test, sast, dast]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
