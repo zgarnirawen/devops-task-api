@@ -15,6 +15,7 @@ spec:
       containers:
         - name: task-api
           image: rawenzgarni/task-api:latest
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
           readinessProbe:
