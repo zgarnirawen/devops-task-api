@@ -1,14 +1,33 @@
-name: CI
+﻿name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feature/7-kubernetes]
 
 jobs:
   build-test:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: taskuser
+          POSTGRES_PASSWORD: taskpassword
+          POSTGRES_DB: taskdb_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U taskuser -d taskdb_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://taskuser:taskpassword@localhost:5432/taskdb_test
+
     steps:
       - uses: actions/checkout@v4
 
@@ -29,6 +48,7 @@ jobs:
 
   sast:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -40,7 +60,7 @@ jobs:
         run: pip install bandit pip-audit
 
       - name: Bandit (static code scan)
-        run: bandit -r main.py -f txt -o bandit-report.txt
+        run: bandit -r main.py database.py models.py -f txt -o bandit-report.txt
 
       - name: pip-audit (vulnerable dependencies)
         run: |
@@ -60,6 +80,7 @@ jobs:
     needs: [build-test, sast]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
