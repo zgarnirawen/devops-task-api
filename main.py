@@ -31,7 +31,7 @@ class TaskIn(BaseModel):
     @field_validator("title")
     @classmethod
     def reject_null_bytes(cls, value: str) -> str:
-        if "\\x00" in value:
+        if "\x00" in value:
             raise ValueError("Title must not contain null bytes")
         return value
 
