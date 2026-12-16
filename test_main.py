@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 from fastapi.testclient import TestClient
 
 from database import SessionLocal
@@ -25,6 +25,8 @@ def test_health(client):
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
 
 
 def test_create_and_get_task(client):
@@ -81,3 +83,28 @@ def test_delete_task(client):
 
     response = client.get(f"/tasks/{task_id}")
     assert response.status_code == 404
+
+@pytest.mark.parametrize("title", ["", "x" * 256])
+def test_rejects_invalid_task_titles(client, title):
+    response = client.post(
+        "/tasks",
+        json={"title": title},
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "task_id",
+    [-1, 0, 2147483648, 8257560107428643163],
+)
+def test_rejects_out_of_range_task_ids(client, task_id):
+    url = f"/tasks/{task_id}"
+
+    get_response = client.get(url)
+    put_response = client.put(url, json={"title": "valid task"})
+    delete_response = client.delete(url)
+
+    assert get_response.status_code == 422
+    assert put_response.status_code == 422
+    assert delete_response.status_code == 422
