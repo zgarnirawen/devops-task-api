@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Path
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
@@ -27,6 +27,13 @@ async def add_security_headers(request, call_next):
 class TaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     done: bool = False
+
+    @field_validator("title")
+    @classmethod
+    def reject_null_bytes(cls, value: str) -> str:
+        if "\\x00" in value:
+            raise ValueError("Title must not contain null bytes")
+        return value
 
 
 class TaskOut(TaskIn):
