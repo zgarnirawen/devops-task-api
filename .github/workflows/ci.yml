@@ -117,16 +117,6 @@ jobs:
           docker compose --env-file .env.example logs --no-color api db
           exit 1
 
-      - name: Diagnostic - probe task creation
-        run: |
-          set +e
-          curl -sS -X POST http://localhost:8000/tasks             -H "Content-Type: application/json"             -d '{"title":"ci-dast-diagnostic-probe","done":false}'             -o /tmp/task-post-response.txt             -w 'HTTP_STATUS=%{http_code}\n'
-          curl_exit=$?
-          echo "CURL_EXIT_CODE=$curl_exit"
-          echo "POST_RESPONSE_BODY:"
-          cat /tmp/task-post-response.txt 2>/dev/null || true
-          exit 0
-
       - name: Prepare ZAP report directory
         run: |
           mkdir -p zap-output
