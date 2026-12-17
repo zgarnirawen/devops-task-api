@@ -1,8 +1,7 @@
-﻿
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict
+from fastapi import Depends, FastAPI, HTTPException, Path
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
@@ -17,10 +16,24 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Task API", lifespan=lifespan)
 
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    return response
+
 
 class TaskIn(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=255)
     done: bool = False
+
+    @field_validator("title")
+    @classmethod
+    def reject_null_bytes(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Title must not contain null bytes")
+        return value
 
 
 class TaskOut(TaskIn):
@@ -49,7 +62,7 @@ def create_task(task: TaskIn, db: Session = Depends(get_db)):
 
 
 @app.get("/tasks/{task_id}", response_model=TaskOut)
-def get_task(task_id: int, db: Session = Depends(get_db)):
+def get_task(task_id: int = Path(ge=1, le=2_147_483_647), db: Session = Depends(get_db)):
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(404, "Task not found")
@@ -57,7 +70,7 @@ def get_task(task_id: int, db: Session = Depends(get_db)):
 
 
 @app.put("/tasks/{task_id}", response_model=TaskOut)
-def update_task(task_id: int, task: TaskIn, db: Session = Depends(get_db)):
+def update_task(task: TaskIn, task_id: int = Path(ge=1, le=2_147_483_647), db: Session = Depends(get_db)):
     db_task = db.get(Task, task_id)
     if db_task is None:
         raise HTTPException(404, "Task not found")
@@ -71,7 +84,7 @@ def update_task(task_id: int, task: TaskIn, db: Session = Depends(get_db)):
 
 
 @app.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int, db: Session = Depends(get_db)):
+def delete_task(task_id: int = Path(ge=1, le=2_147_483_647), db: Session = Depends(get_db)):
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(404, "Task not found")
