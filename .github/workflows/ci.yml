@@ -133,10 +133,6 @@ jobs:
             -r zap-report.html \
             -I
 
-      - name: Collect API and database logs
-        if: always()
-        run: docker compose --env-file .env.example logs --no-color api db
-
       - name: Upload ZAP report
         if: always()
         uses: actions/upload-artifact@v4
