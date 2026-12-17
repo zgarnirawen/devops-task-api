@@ -1,23 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
 
-from database import SessionLocal
 from main import app
 from models import Task
-
-
-@pytest.fixture
-def client():
-    with TestClient(app) as test_client:
-        with SessionLocal() as db:
-            db.query(Task).delete()
-            db.commit()
-
-        yield test_client
-
-        with SessionLocal() as db:
-            db.query(Task).delete()
-            db.commit()
 
 
 def test_health(client):
@@ -105,7 +89,7 @@ def test_rejects_null_bytes_in_task_titles(client, title):
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", "title"]
 
-    with SessionLocal() as db:
+    with app.state.TestingSessionLocal() as db:
         assert db.query(Task).count() == 0
 
 
@@ -123,3 +107,56 @@ def test_rejects_out_of_range_task_ids(client, task_id):
     assert get_response.status_code == 422
     assert put_response.status_code == 422
     assert delete_response.status_code == 422
+
+
+def test_http_500_is_logged(client, caplog):
+    from fastapi.testclient import TestClient
+
+    async def failing_endpoint():
+        raise RuntimeError("integration test exception")
+
+    app.add_api_route(
+        "/__test-error",
+        failing_endpoint,
+        methods=["GET"],
+    )
+
+    try:
+        with TestClient(
+            app,
+            raise_server_exceptions=False,
+        ) as error_client:
+            with caplog.at_level("ERROR", logger="task_api"):
+                response = error_client.get("/__test-error")
+    finally:
+        app.router.routes = [
+            route
+            for route in app.router.routes
+            if getattr(route, "path", None) != "/__test-error"
+        ]
+
+    assert response.status_code == 500
+    assert response.headers["X-Request-ID"]
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "task_api"
+        and record.getMessage() == "HTTP request failed"
+        and record.path == "/__test-error"
+    ]
+
+    assert len(records) == 1
+
+    assert response.headers["X-Request-ID"] == records[0].request_id
+
+    record = records[0]
+    assert record.levelname == "ERROR"
+    assert record.method == "GET"
+    assert record.status == 500
+    assert record.duration_ms >= 0
+    assert record.request_id
+    assert record.exc_info is not None
+    assert "integration test exception" in str(record.exc_info[1])

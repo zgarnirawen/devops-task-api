@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import time
+import uuid
 
 from fastapi import Depends, FastAPI, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -6,6 +8,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
+from logging_config import logger
 from models import Task
 
 
@@ -16,7 +19,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Task API", lifespan=lifespan)
-Instrumentator().instrument(app).expose(app)
+Instrumentator(excluded_handlers=["/metrics"]).instrument(app).expose(app)
 
 
 @app.middleware("http")
@@ -25,6 +28,95 @@ async def add_security_headers(request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     return response
+
+
+class RequestLoggingMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request_id = str(uuid.uuid4())
+        scope.setdefault("state", {})["request_id"] = request_id
+
+        start_time = time.perf_counter()
+        status_code = 500
+
+        async def send_with_request_id(message):
+            nonlocal status_code
+
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+                headers = list(message.get("headers", []))
+                headers.append(
+                    (b"x-request-id", request_id.encode("ascii"))
+                )
+                message["headers"] = headers
+
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_request_id)
+        except Exception:
+            duration_ms = round(
+                (time.perf_counter() - start_time) * 1000, 2
+            )
+
+            logger.exception(
+                "HTTP request failed",
+                extra={
+                    "method": scope["method"],
+                    "path": scope["path"],
+                    "status": status_code,
+                    "duration_ms": duration_ms,
+                    "request_id": request_id,
+                },
+            )
+            raise
+        else:
+            duration_ms = round(
+                (time.perf_counter() - start_time) * 1000, 2
+            )
+
+            log_method = (
+                logger.error if status_code >= 500
+                else logger.warning if status_code >= 400
+                else logger.info
+            )
+
+            log_method(
+                "HTTP request completed",
+                extra={
+                    "method": scope["method"],
+                    "path": scope["path"],
+                    "status": status_code,
+                    "duration_ms": duration_ms,
+                    "request_id": request_id,
+                },
+            )
+
+
+app.add_middleware(RequestLoggingMiddleware)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request, exc):
+    from fastapi.responses import JSONResponse
+
+    request_id = request.scope.get("state", {}).get("request_id", "")
+
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal Server Error"},
+        headers={
+            "X-Request-ID": request_id,
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        },
+    )
 
 
 class TaskIn(BaseModel):
