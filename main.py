@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+﻿from contextlib import asynccontextmanager
 import time
 import uuid
 
@@ -10,15 +10,21 @@ from sqlalchemy.orm import Session
 from database import Base, engine, get_db
 from logging_config import logger
 from models import Task
+from tracing import configure_tracing, shutdown_tracing
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    yield
-
+    try:
+        yield
+    finally:
+        shutdown_tracing(app.state.tracer_provider)
 
 app = FastAPI(title="Task API", lifespan=lifespan)
+
+app.state.tracer_provider = configure_tracing(app)
+
 Instrumentator(excluded_handlers=["/metrics"]).instrument(app).expose(app)
 
 
