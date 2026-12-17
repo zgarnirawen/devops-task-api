@@ -5,7 +5,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py database.py models.py logging_config.py ./
+COPY main.py database.py models.py logging_config.py tracing.py ./
 
 RUN useradd -m appuser
 USER appuser
