@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
@@ -15,6 +16,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Task API", lifespan=lifespan)
+Instrumentator().instrument(app).expose(app)
+
 
 @app.middleware("http")
 async def add_security_headers(request, call_next):
