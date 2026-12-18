@@ -214,7 +214,7 @@ jobs:
           cat > /tmp/task-api-deploy-override.yml <<EOF
           services:
             api:
-              image: zgarnirawen/task-api:${{ github.sha }}
+              image: ${{ secrets.DOCKERHUB_USERNAME }}/task-api:${{ github.sha }}
           EOF
 
           echo "Pulling new API image..."
@@ -259,7 +259,7 @@ jobs:
           attempt=1
           while [ "$attempt" -le 30 ]; do
             if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
-              echo "Deployment healthy: zgarnirawen/task-api:${{ github.sha }}"
+              echo "Deployment healthy: ${{ secrets.DOCKERHUB_USERNAME }}/task-api:${{ github.sha }}"
               exit 0
             fi
             sleep 2
