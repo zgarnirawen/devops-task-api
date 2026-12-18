@@ -16,7 +16,7 @@ A containerized REST API for task management, built with **FastAPI, Python 3.13 
 | Tests | pytest |
 | Static security analysis | Bandit, pip-audit |
 | Dynamic security analysis | OWASP ZAP API scan |
-| Container registry | Docker Hub — `zgarnirawani/task-api` |
+| Container registry | Docker Hub — `zgarnirawen/task-api` |
 | Container orchestration | Kubernetes manifests tested with kind |
 | Metrics | Prometheus |
 | Dashboards | Grafana |
@@ -268,8 +268,8 @@ The AWS values are temporary Learner Lab credentials and must be refreshed while
 The image is published to:
 
 ```text
-zgarnirawani/task-api:latest
-zgarnirawani/task-api:<full-git-commit-sha>
+zgarnirawen/task-api:latest
+zgarnirawen/task-api:<full-git-commit-sha>
 ```
 
 The SHA tag identifies the exact source revision. The `latest` tag is convenient but mutable; deployments should use the immutable SHA tag.
@@ -447,7 +447,7 @@ See **[REPORT.md](REPORT.md)** for the detailed French report, including archite
 ## Links
 
 - [GitHub repository](https://github.com/zgarnirawen/devops-task-api)
-- [Docker Hub image](https://hub.docker.com/r/zgarnirawani/task-api)
+- [Docker Hub image](https://hub.docker.com/r/zgarnirawen/task-api)
 - [GitHub Actions workflows](https://github.com/zgarnirawen/devops-task-api/actions)
 - [GitHub Issues](https://github.com/zgarnirawen/devops-task-api/issues)
 - [GitHub Pull Requests](https://github.com/zgarnirawen/devops-task-api/pulls)
