@@ -24,14 +24,36 @@ Write-Host ""
 Write-Host "Task API - Secure Monitoring Access" -ForegroundColor Cyan
 Write-Host "====================================" -ForegroundColor Cyan
 
+# Resolve AWS CLI from PATH first, then check the standard AWS CLI v2 install path.
 $awsCommand = Get-Command "aws" -ErrorAction SilentlyContinue
-if (-not $awsCommand) {
-    throw "AWS CLI was not found. Install AWS CLI v2 and reopen PowerShell."
+$AwsExe = $null
+if ($awsCommand) {
+    $AwsExe = $awsCommand.Source
+}
+if ([string]::IsNullOrWhiteSpace($AwsExe)) {
+    $standardAwsPath = Join-Path $env:ProgramFiles "Amazon\AWSCLIV2\aws.exe"
+    if (Test-Path $standardAwsPath) {
+        $AwsExe = $standardAwsPath
+    }
+}
+if ([string]::IsNullOrWhiteSpace($AwsExe) -or -not (Test-Path $AwsExe)) {
+    throw "AWS CLI was not found. Install AWS CLI v2 or add its installation directory to PATH."
 }
 
+# Resolve the Session Manager plugin from PATH or its standard installation path.
 $pluginCommand = Get-Command "session-manager-plugin" -ErrorAction SilentlyContinue
-if (-not $pluginCommand) {
-    throw "Session Manager plugin was not found. Install it and reopen PowerShell."
+$PluginExe = $null
+if ($pluginCommand) {
+    $PluginExe = $pluginCommand.Source
+}
+if ([string]::IsNullOrWhiteSpace($PluginExe)) {
+    $standardPluginPath = Join-Path $env:ProgramFiles "Amazon\SessionManagerPlugin\bin\session-manager-plugin.exe"
+    if (Test-Path $standardPluginPath) {
+        $PluginExe = $standardPluginPath
+    }
+}
+if ([string]::IsNullOrWhiteSpace($PluginExe) -or -not (Test-Path $PluginExe)) {
+    throw "Session Manager plugin was not found. Install it or add its installation directory to PATH."
 }
 
 if ([string]::IsNullOrWhiteSpace($env:AWS_ACCESS_KEY_ID) -or
@@ -49,7 +71,7 @@ if ($env:AWS_SECRET_ACCESS_KEY -ne $env:AWS_SECRET_ACCESS_KEY.Trim()) {
 }
 
 Write-Host "[1/3] Checking AWS identity..." -ForegroundColor Yellow
-$account = & $awsCommand.Source sts get-caller-identity --query Account --output text --region $AwsRegion
+$account = & $AwsExe sts get-caller-identity --query Account --output text --region $AwsRegion
 if ($LASTEXITCODE -ne 0) {
     throw "AWS authentication failed. Refresh your AWS Academy credentials and try again."
 }
@@ -78,7 +100,7 @@ foreach ($tunnel in $Tunnels) {
         "--region", $AwsRegion
     )
 
-    $process = Start-Process -FilePath $awsCommand.Source -ArgumentList $arguments -PassThru
+    $process = Start-Process -FilePath $AwsExe -ArgumentList $arguments -PassThru
     $started += [PSCustomObject]@{
         Name = $tunnel.Name
         Port = $tunnel.Port
