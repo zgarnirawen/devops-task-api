@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 on:
   push:
@@ -191,8 +191,25 @@ jobs:
           aws sts get-caller-identity
 
           REMOTE_SCRIPT=$(cat <<'REMOTE'
-          set -Eeuo pipefail
+          set -eu
           cd /home/ubuntu/devops-task-api
+
+          echo "Capturing currently deployed API image..."
+          PREVIOUS_CONTAINER=$(docker compose -f docker-compose.yml ps -q api)
+
+          if [ -z "$PREVIOUS_CONTAINER" ]; then
+            echo "ERROR: No running API container found. Aborting safely."
+            exit 1
+          fi
+
+          PREVIOUS_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$PREVIOUS_CONTAINER")
+
+          if [ -z "$PREVIOUS_IMAGE" ] || ! docker image inspect "$PREVIOUS_IMAGE" >/dev/null 2>&1; then
+            echo "ERROR: Previous API image is unavailable locally. Aborting safely."
+            exit 1
+          fi
+
+          echo "Previous image: $PREVIOUS_IMAGE"
 
           cat > /tmp/task-api-deploy-override.yml <<EOF
           services:
@@ -200,19 +217,63 @@ jobs:
               image: zgarnirawen/task-api:${{ github.sha }}
           EOF
 
+          echo "Pulling new API image..."
           docker compose -f docker-compose.yml -f /tmp/task-api-deploy-override.yml pull api
-          docker compose -f docker-compose.yml -f /tmp/task-api-deploy-override.yml up -d --no-deps --no-build api
 
-          for attempt in {1..30}; do
+          rollback() {
+            echo "Attempting rollback to: $PREVIOUS_IMAGE"
+
+            cat > /tmp/task-api-rollback-override.yml <<EOF
+          services:
+            api:
+              image: $PREVIOUS_IMAGE
+          EOF
+
+            if ! docker compose -f docker-compose.yml -f /tmp/task-api-rollback-override.yml up -d --no-deps --no-build api; then
+              echo "ERROR: Could not recreate API using previous image."
+              return 1
+            fi
+
+            attempt=1
+            while [ "$attempt" -le 30 ]; do
+              if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+                echo "Rollback successful. Previous API is healthy."
+                return 0
+              fi
+              sleep 2
+              attempt=$((attempt + 1))
+            done
+
+            echo "ERROR: Previous API did not become healthy after rollback."
+            docker compose -f docker-compose.yml -f /tmp/task-api-rollback-override.yml logs --tail=100 api
+            return 1
+          }
+
+          echo "Deploying new API image..."
+          if ! docker compose -f docker-compose.yml -f /tmp/task-api-deploy-override.yml up -d --no-deps --no-build api; then
+            echo "ERROR: New API container could not be started."
+            rollback || echo "CRITICAL: Automatic rollback failed."
+            exit 1
+          fi
+
+          attempt=1
+          while [ "$attempt" -le 30 ]; do
             if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
               echo "Deployment healthy: zgarnirawen/task-api:${{ github.sha }}"
               exit 0
             fi
             sleep 2
+            attempt=$((attempt + 1))
           done
 
-          echo "API health check failed after deployment."
+          echo "ERROR: New API failed its health check."
           docker compose -f docker-compose.yml -f /tmp/task-api-deploy-override.yml logs --tail=100 api
+
+          if rollback; then
+            echo "Deployment failed, but previous API version was restored."
+          else
+            echo "CRITICAL: Deployment failed and automatic rollback was unsuccessful."
+          fi
           exit 1
           REMOTE
           )
@@ -228,20 +289,42 @@ jobs:
             --output text)
 
           echo "SSM command: $COMMAND_ID"
+          echo "Waiting for SSM command (maximum 10 minutes)..."
 
-          if ! aws ssm wait command-executed \
-            --command-id "$COMMAND_ID" \
-            --instance-id "$EC2_INSTANCE_ID"; then
-            aws ssm get-command-invocation \
+          STATUS="Pending"
+
+          for ((attempt=1; attempt<=120; attempt++)); do
+            if INVOCATION=$(aws ssm get-command-invocation \
               --command-id "$COMMAND_ID" \
               --instance-id "$EC2_INSTANCE_ID" \
-              --query '{Status:Status,Stdout:StandardOutputContent,Stderr:StandardErrorContent}' \
-              --output yaml
-            exit 1
-          fi
+              --output json 2>/dev/null); then
 
+              STATUS=$(jq -r '.Status // "Unknown"' <<< "$INVOCATION")
+              echo "SSM status: $STATUS (check $attempt/120)"
+
+              case "$STATUS" in
+                Success)
+                  echo "$INVOCATION" | jq '{Status, StandardOutputContent, StandardErrorContent}'
+                  exit 0
+                  ;;
+                Failed|Cancelled|TimedOut|Cancelling)
+                  echo "SSM deployment command failed."
+                  echo "$INVOCATION" | jq '{Status, StatusDetails, StandardOutputContent, StandardErrorContent}'
+                  exit 1
+                  ;;
+              esac
+            else
+              echo "SSM invocation not available yet (check $attempt/120)."
+            fi
+
+            sleep 5
+          done
+
+          echo "ERROR: SSM command did not finish within 10 minutes."
           aws ssm get-command-invocation \
             --command-id "$COMMAND_ID" \
             --instance-id "$EC2_INSTANCE_ID" \
-            --query '{Status:Status,Stdout:StandardOutputContent,Stderr:StandardErrorContent}' \
-            --output yaml
+            --query '{Status:Status,StatusDetails:StatusDetails,Stdout:StandardOutputContent,Stderr:StandardErrorContent}' \
+            --output yaml || true
+
+          exit 1
