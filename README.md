@@ -185,3 +185,48 @@ monitoring/
         â””â”€â”€ dashboards/
             â””â”€â”€ dashboards.yml
 ```
+
+## Secure remote monitoring access (AWS Academy)
+
+For the EC2 deployment, Prometheus, Grafana, and Jaeger are accessed through AWS Systems Manager (SSM) port forwarding rather than public monitoring ingress rules. This avoids depending on a changing client public IP and keeps the monitoring interfaces off the public internet.
+
+### Prerequisites
+
+- Windows PowerShell 5.1.
+- AWS CLI v2 and the AWS Session Manager plugin installed.
+- The EC2 instance is running and managed by Systems Manager.
+- Current AWS Academy temporary credentials are available in the PowerShell process as environment variables:
+  - `AWS_ACCESS_KEY_ID`
+  - `AWS_SECRET_ACCESS_KEY`
+  - `AWS_SESSION_TOKEN`
+
+Do not put temporary credentials in the script, repository, or command history. Obtain current credentials from AWS Academy and set them in the PowerShell window before launching the tunnels. Credentials expire with the lab session.
+
+### Start all monitoring tunnels
+
+From the repository root, run:
+
+```powershell
+.\scripts\start-monitoring.ps1
+```
+
+The script verifies the AWS identity and expected Learner Lab account, then starts one SSM port-forwarding session for each service:
+
+| Service | Local URL | EC2 host port |
+|---|---|---:|
+| Prometheus | http://localhost:9091 | 9091 |
+| Grafana | http://localhost:3301 | 3301 |
+| Jaeger | http://localhost:16686 | 16686 |
+
+Keep the three AWS CLI session windows open while using the dashboards. Close each session window or press `Ctrl+C` in it to stop its tunnel. Run the script again after a tunnel is stopped or the AWS credentials expire.
+
+To launch the tunnels without automatically opening browser tabs:
+
+```powershell
+.\scripts\start-monitoring.ps1 -NoBrowser
+```
+
+### Network security
+
+After confirming all three SSM tunnels work, remove the EC2 Security Group inbound rules for TCP ports `9091`, `3301`, and `16686`. Do not replace them with `0.0.0.0/0` rules. Keep only the inbound rules required by the application and your chosen administration method. SSM port forwarding uses the SSM agent's outbound connectivity and does not require inbound SSH.
+
