@@ -202,6 +202,14 @@ For the EC2 deployment, Prometheus, Grafana, and Jaeger are accessed through AWS
 
 Do not put temporary credentials in the script, repository, or command history. Obtain current credentials from AWS Academy and set them in the PowerShell window before launching the tunnels. Credentials expire with the lab session.
 
+For an interactive setup that avoids typing secret values directly into PowerShell commands, dot-source the helper:
+
+```powershell
+. .\\scripts\\set-aws-credentials.ps1
+```
+
+It prompts for the access key, secret access key, and session token (the secret fields are hidden), validates the AWS identity, and stores the credentials only in the current PowerShell process. It does not write credentials to a file. After successful verification, launch the monitoring tunnels in the same window.
+
 ### Start all monitoring tunnels
 
 From the repository root, run:
